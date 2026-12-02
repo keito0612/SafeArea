@@ -24,25 +24,38 @@
 レイヤードアーキテクチャを採用
 
 ```
-Controller → UseCase → Repository → DB
+Controller → UseCase → Repository → DB (災害履歴)
                 ↓
-            外部API
+            RiskDataProvider → S3/ローカルファイル (リスクデータJSON)
+                ↓
+            GeocodingClient → 国土地理院API
 ```
+
+※ Repository = DB操作、Provider/Client = 外部リソースアクセス として役割を分離
 
 ### フォルダ構成
 
 ```
+cmd/
+├── api/                  # Lambda API エントリーポイント
+├── batch/                # バッチ処理
+└── tools/                # データ変換ツール
+    └── convert_risk_data/ # リスクデータ変換CLI
+
+data/                     # リスクデータJSON（gitignore対象）
+
 internal/
 ├── controller/           # コントローラー層（HTTP処理）
 ├── usecase/              # ユースケース層（ビジネスロジック）
 │   ├── xxx_usecase.go    # インターフェース
 │   └── xxx_usecase_impl.go # 実装
 ├── domain/               # ドメイン層
-│   ├── model/            # エンティティ
+│   ├── model/            # エンティティ（MeshRiskData等）
 │   └── repository/       # リポジトリインターフェース
 ├── infrastructure/       # インフラストラクチャ層
-│   ├── persistence/      # リポジトリ実装
-│   └── external/         # 外部API呼び出し
+│   ├── persistence/      # DB関連リポジトリ実装
+│   └── external/         # 外部リソースアクセス（API、S3、ファイル等）
+├── util/                 # ユーティリティ（メッシュコード変換等）
 └── dto/                  # DTO
     ├── request/
     └── response/
@@ -221,6 +234,36 @@ make seed-disasters
 
 詳細は [README.md](./README.md) を参照
 
+## リスクデータ
+
+### 対象リスク
+| リスク種別 | データソース | 判定基準 |
+|-----------|-------------|----------|
+| 地震 (earthquake) | J-SHIS | 30年確率 > 26%: high, > 6%: medium |
+| 液状化 (liquefaction) | J-SHIS | PL値 > 15: high, > 5: medium |
+| 洪水 (flood) | ハザードマップポータル | 浸水深 > 3m: high, > 0.5m: medium |
+| 土砂災害 (landslide) | ハザードマップポータル | 特別警戒区域: high, 警戒区域: medium |
+| 津波 (tsunami) | ハザードマップポータル | 浸水深 > 2m: high, > 0.3m: medium |
+
+### データフロー
+1. 外部APIからリスクデータを取得（バッチ処理）
+2. `convert_risk_data` ツールでJSON形式に変換
+3. S3（本番）/ data/フォルダ（ローカル）に保存
+4. Lambda起動時にメモリにロード（キャッシュ）
+5. 緯度経度 → メッシュコード変換 → リスクデータ検索
+
+### データ変換コマンド
+```bash
+# サンプルデータ生成
+go run cmd/tools/convert_risk_data/main.go sample --output=data/risk_data.json
+
+# J-SHISデータ変換
+go run cmd/tools/convert_risk_data/main.go jshis --input=jshis.csv --output=data/earthquake.json --type=earthquake
+
+# 複数ファイルをマージ
+go run cmd/tools/convert_risk_data/main.go merge --earthquake=data/earthquake.json --output=data/risk_data.json
+```
+
 ## DB接続
 
 - グローバル変数でコネクション再利用
@@ -229,16 +272,19 @@ make seed-disasters
 
 ## 環境変数
 
-| 変数名 | 説明 |
-|--------|------|
-| `ENV` | 環境 (local/dev/prod) |
-| `DB_HOST` | DBホスト |
-| `DB_PORT` | DBポート |
-| `DB_NAME` | DB名 |
-| `DB_USER` | DBユーザー |
-| `DB_PASSWORD` | DBパスワード |
-| `GEOCODING_API_URL` | 国土地理院API URL |
-| `JSHIS_API_URL` | J-SHIS API URL |
+| 変数名 | 説明 | デフォルト |
+|--------|------|-----------|
+| `ENV` | 環境 (local/dev/prod) | - |
+| `DB_HOST` | DBホスト | - |
+| `DB_PORT` | DBポート | - |
+| `DB_NAME` | DB名 | - |
+| `DB_USER` | DBユーザー | - |
+| `DB_PASSWORD` | DBパスワード | - |
+| `GEOCODING_API_URL` | 国土地理院API URL | - |
+| `RISK_DATA_SOURCE` | リスクデータソース (local/s3) | `local` |
+| `RISK_DATA_LOCAL_PATH` | ローカルファイルパス | `data/risk_data.json` |
+| `RISK_DATA_S3_BUCKET` | S3バケット名 | - |
+| `RISK_DATA_S3_KEY` | S3オブジェクトキー | `risk_data.json` |
 
 ## 参考ドキュメント
 

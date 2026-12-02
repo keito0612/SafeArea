@@ -8,9 +8,11 @@ import (
 type RiskLevel string
 
 const (
-	RiskLevelHigh   RiskLevel = "high"
-	RiskLevelMedium RiskLevel = "medium"
-	RiskLevelLow    RiskLevel = "low"
+	RiskLevelHigh    RiskLevel = "high"    // 高リスク
+	RiskLevelMedium  RiskLevel = "medium"  // 中リスク
+	RiskLevelLow     RiskLevel = "low"     // 低リスク
+	RiskLevelNone    RiskLevel = "none"    // リスクなし
+	RiskLevelUnknown RiskLevel = "unknown" // 不明
 )
 
 // EarthquakeRisk は地震危険度データを表すエンティティ（メッシュ単位）

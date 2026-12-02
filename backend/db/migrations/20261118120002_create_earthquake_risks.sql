@@ -1,4 +1,4 @@
--- +migrate Up
+-- +goose Up
 CREATE TABLE earthquake_risks (
     mesh_code VARCHAR(20) PRIMARY KEY,
     risk_level VARCHAR(10) NOT NULL,
@@ -13,5 +13,5 @@ COMMENT ON COLUMN earthquake_risks.mesh_code IS 'メッシュコード（主キ�
 COMMENT ON COLUMN earthquake_risks.risk_level IS 'リスクレベル（high/medium/low）';
 COMMENT ON COLUMN earthquake_risks.probability_30year IS '30年以内の発生確率（%）';
 
--- +migrate Down
+-- +goose Down
 DROP TABLE IF EXISTS earthquake_risks;

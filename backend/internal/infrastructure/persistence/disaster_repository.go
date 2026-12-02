@@ -36,39 +36,19 @@ func (r *disasterRepositoryImpl) FindByPrefecture(ctx context.Context, prefCode 
 func (r *disasterRepositoryImpl) FindByCity(ctx context.Context, prefCode, cityName string) ([]*model.Disaster, error) {
 	var disasters []*model.Disaster
 
-	// disastersテーブルから直接検索
+	// LEFT JOINで1回のクエリにまとめる
+	// disasters.city_name または disaster_areas.city_name のどちらかにマッチすればOK
 	if err := r.db.WithContext(ctx).
-		Where("prefecture_code = ? AND city_name LIKE ?", prefCode, "%"+cityName+"%").
-		Order("year DESC").
+		Distinct().
+		Joins("LEFT JOIN disaster_areas ON disaster_areas.disaster_id = disasters.id").
+		Where("disasters.prefecture_code = ? AND (disasters.city_name LIKE ? OR disaster_areas.city_name LIKE ?)",
+			prefCode, "%"+cityName+"%", "%"+cityName+"%").
+		Order("disasters.year DESC").
 		Find(&disasters).Error; err != nil {
 		return nil, fmt.Errorf("failed to find disasters by city: %w", err)
 	}
 
-	// disaster_areasテーブルからも検索して結合
-	var areaDisasters []*model.Disaster
-	if err := r.db.WithContext(ctx).
-		Joins("JOIN disaster_areas ON disaster_areas.disaster_id = disasters.id").
-		Where("disasters.prefecture_code = ? AND disaster_areas.city_name LIKE ?", prefCode, "%"+cityName+"%").
-		Order("disasters.year DESC").
-		Find(&areaDisasters).Error; err != nil {
-		return nil, fmt.Errorf("failed to find disasters by city from areas: %w", err)
-	}
-
-	// 重複を排除して結合
-	disasterMap := make(map[int64]*model.Disaster)
-	for _, d := range disasters {
-		disasterMap[d.ID] = d
-	}
-	for _, d := range areaDisasters {
-		disasterMap[d.ID] = d
-	}
-
-	result := make([]*model.Disaster, 0, len(disasterMap))
-	for _, d := range disasterMap {
-		result = append(result, d)
-	}
-
-	return result, nil
+	return disasters, nil
 }
 
 // FindByID はIDで災害を取得する
@@ -83,4 +63,31 @@ func (r *disasterRepositoryImpl) FindByID(ctx context.Context, id int64) (*model
 		return nil, fmt.Errorf("failed to find disaster by id: %w", err)
 	}
 	return &disaster, nil
+}
+
+// CreateDisasterWithAreas は災害とその被災地域を作成する
+func (r *disasterRepositoryImpl) CreateDisasterWithAreas(ctx context.Context, disaster *model.Disaster, areas []*model.DisasterArea) error {
+	err := r.db.WithContext(ctx).Transaction(
+		func(tx *gorm.DB) error {
+			// 災害を作成
+			if err := tx.Create(disaster).Error; err != nil {
+				return fmt.Errorf("failed to create disaster: %w", err)
+			}
+
+			// 被災地域を作成（災害IDを設定）
+			if len(areas) > 0 {
+				for _, area := range areas {
+					area.DisasterID = disaster.ID
+				}
+				if err := tx.Create(&areas).Error; err != nil {
+					return fmt.Errorf("failed to create disaster areas: %w", err)
+				}
+			}
+
+			return nil
+		})
+	if err != nil {
+		return fmt.Errorf("failed to create disaster with areas: %w", err)
+	}
+	return nil
 }

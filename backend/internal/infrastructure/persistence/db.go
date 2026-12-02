@@ -9,6 +9,8 @@ import (
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
+
+	"github.com/isobekeito/safearea/internal/config"
 )
 
 var db *gorm.DB
@@ -21,12 +23,12 @@ func InitDB() (*gorm.DB, error) {
 
 	dsn := fmt.Sprintf(
 		"host=%s port=%s user=%s password=%s dbname=%s sslmode=%s",
-		getEnv("DB_HOST", "localhost"),
-		getEnv("DB_PORT", "5432"),
-		getEnv("DB_USER", "postgres"),
-		getEnv("DB_PASSWORD", "postgres"),
-		getEnv("DB_NAME", "safearea"),
-		getEnv("DB_SSLMODE", "disable"),
+		config.GetEnv("DB_HOST", "localhost"),
+		config.GetEnv("DB_PORT", "5432"),
+		config.GetEnv("DB_USER", "postgres"),
+		config.GetEnv("DB_PASSWORD", "postgres"),
+		config.GetEnv("DB_NAME", "safearea"),
+		config.GetEnv("DB_SSLMODE", "disable"),
 	)
 
 	// GORMロガー設定
@@ -103,14 +105,6 @@ func HealthCheck() error {
 	}
 
 	return nil
-}
-
-// getEnv は環境変数を取得し、存在しない場合はデフォルト値を返す
-func getEnv(key, defaultValue string) string {
-	if value := os.Getenv(key); value != "" {
-		return value
-	}
-	return defaultValue
 }
 
 // getLogLevel は環境に応じたログレベルを返す

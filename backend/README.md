@@ -71,6 +71,56 @@ golangci-lint run
 GOOS=linux GOARCH=amd64 go build -o bootstrap cmd/api/main.go
 ```
 
+## データベースマイグレーション
+
+[goose](https://github.com/pressly/goose) を使用してマイグレーションを管理しています。
+
+### マイグレーションコマンド
+
+```bash
+# マイグレーション状態確認
+docker exec safearea-backend goose status
+
+# マイグレーション実行（全て適用）
+docker exec safearea-backend goose up
+
+# 1つ前にロールバック
+docker exec safearea-backend goose down
+
+# 特定のバージョンまでマイグレーション
+docker exec safearea-backend goose up-to 20261118120001
+
+# 全てロールバック
+docker exec safearea-backend goose reset
+
+# 新しいマイグレーションファイル作成
+docker exec safearea-backend goose create add_new_table sql
+```
+
+### マイグレーションファイル
+
+マイグレーションファイルは `db/migrations/` に配置されています。
+
+```
+db/migrations/
+├── 20261118120000_create_disasters.sql
+├── 20261118120001_create_disaster_areas.sql
+└── 20261118120002_create_earthquake_risks.sql
+```
+
+### マイグレーションファイルの形式
+
+```sql
+-- +goose Up
+CREATE TABLE example (
+    id BIGSERIAL PRIMARY KEY,
+    name VARCHAR(100) NOT NULL
+);
+
+-- +goose Down
+DROP TABLE IF EXISTS example;
+```
+
 ## API エンドポイント
 
 | Method | Path | 説明 |

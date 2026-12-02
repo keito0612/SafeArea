@@ -18,4 +18,7 @@ type DisasterRepository interface {
 
 	// FindByID はIDで災害を取得する
 	FindByID(ctx context.Context, id int64) (*model.Disaster, error)
+
+	// CreateDisasterWithAreas は災害とその被災地域を作成する
+	CreateDisasterWithAreas(ctx context.Context, disaster *model.Disaster, areas []*model.DisasterArea) error
 }

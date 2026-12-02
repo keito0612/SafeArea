@@ -1,4 +1,4 @@
--- +migrate Up
+-- +goose Up
 CREATE TABLE disaster_areas (
     id BIGSERIAL PRIMARY KEY,
     disaster_id BIGINT NOT NULL,
@@ -23,5 +23,5 @@ COMMENT ON COLUMN disaster_areas.disaster_id IS '災害ID（外部キー）';
 COMMENT ON COLUMN disaster_areas.city_name IS '市区町村名';
 COMMENT ON COLUMN disaster_areas.damage_summary IS '被害概要';
 
--- +migrate Down
+-- +goose Down
 DROP TABLE IF EXISTS disaster_areas;

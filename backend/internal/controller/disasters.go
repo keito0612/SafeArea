@@ -10,13 +10,13 @@ import (
 
 // DisastersController は災害履歴APIのコントローラー
 type DisastersController struct {
-	disasterHistoryUseCase usecase.DisasterHistoryUseCase
+	disasterUseCase usecase.DisasterUseCase
 }
 
 // NewDisastersController はDisastersControllerの新しいインスタンスを作成する
-func NewDisastersController(disasterHistoryUseCase usecase.DisasterHistoryUseCase) *DisastersController {
+func NewDisastersController(disasterUseCase usecase.DisasterUseCase) *DisastersController {
 	return &DisastersController{
-		disasterHistoryUseCase: disasterHistoryUseCase,
+		disasterUseCase: disasterUseCase,
 	}
 }
 
@@ -33,7 +33,7 @@ func (c *DisastersController) GetDisasters(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	result, err := c.disasterHistoryUseCase.GetDisasterHistory(ctx, address)
+	result, err := c.disasterUseCase.GetDisasterHistory(ctx, address)
 	if err != nil {
 		if strings.Contains(err.Error(), "prefecture not found") {
 			response.WriteValidationError(w, []response.ErrorDetail{

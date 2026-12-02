@@ -14,15 +14,15 @@ import (
 )
 
 // テスト用のセットアップヘルパー
-func setupDisasterHistoryUseCase(t *testing.T) (*gomock.Controller, *mock.MockDisasterRepository, DisasterHistoryUseCase) {
+func setupDisasterUseCase(t *testing.T) (*gomock.Controller, *mock.MockDisasterRepository, DisasterUseCase) {
 	t.Helper()
 	ctrl := gomock.NewController(t)
 	mockRepo := mock.NewMockDisasterRepository(ctrl)
-	uc := NewDisasterHistoryUseCase(mockRepo)
+	uc := NewDisasterUseCase(mockRepo)
 	return ctrl, mockRepo, uc
 }
 
-func TestDisasterHistoryUseCase_GetDisasterHistory(t *testing.T) {
+func TestDisasterUseCase_GetDisasterHistory(t *testing.T) {
 	t.Parallel()
 
 	t.Run("正常系", func(t *testing.T) {
@@ -87,7 +87,7 @@ func TestDisasterHistoryUseCase_GetDisasterHistory(t *testing.T) {
 				t.Parallel()
 
 				// Arrange
-				ctrl, mockRepo, uc := setupDisasterHistoryUseCase(t)
+				ctrl, mockRepo, uc := setupDisasterUseCase(t)
 				defer ctrl.Finish()
 				tt.mockSetup(mockRepo)
 
@@ -139,7 +139,7 @@ func TestDisasterHistoryUseCase_GetDisasterHistory(t *testing.T) {
 				t.Parallel()
 
 				// Arrange
-				ctrl, mockRepo, uc := setupDisasterHistoryUseCase(t)
+				ctrl, mockRepo, uc := setupDisasterUseCase(t)
 				defer ctrl.Finish()
 				tt.mockSetup(mockRepo)
 
@@ -158,7 +158,7 @@ func TestDisasterHistoryUseCase_GetDisasterHistory(t *testing.T) {
 		t.Parallel()
 
 		// Arrange
-		ctrl, mockRepo, uc := setupDisasterHistoryUseCase(t)
+		ctrl, mockRepo, uc := setupDisasterUseCase(t)
 		defer ctrl.Finish()
 
 		mockRepo.EXPECT().
@@ -186,5 +186,79 @@ func TestDisasterHistoryUseCase_GetDisasterHistory(t *testing.T) {
 		assert.Equal(t, "テスト地震", disaster.Name)
 		assert.Equal(t, 2020, disaster.Year)
 		assert.Equal(t, "テスト被害", disaster.Damage)
+	})
+}
+
+func TestDisasterUseCase_CreateDisasterWithAreas(t *testing.T) {
+	t.Parallel()
+
+	t.Run("正常系", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange
+		ctrl, mockRepo, uc := setupDisasterUseCase(t)
+		defer ctrl.Finish()
+
+		disaster := &model.Disaster{
+			Type:           model.DisasterTypeEarthquake,
+			Name:           "テスト地震",
+			Year:           2020,
+			PrefectureCode: "13",
+		}
+		areas := []*model.DisasterArea{
+			{CityName: "渋谷区", DamageSummary: "渋谷区の被害"},
+			{CityName: "新宿区", DamageSummary: "新宿区の被害"},
+		}
+
+		mockRepo.EXPECT().
+			CreateDisasterWithAreas(gomock.Any(), disaster, areas).
+			Return(nil)
+
+		// Act
+		err := uc.CreateDisasterWithAreas(context.Background(), disaster, areas)
+
+		// Assert
+		require.NoError(t, err)
+	})
+
+	t.Run("災害がnilの場合エラー", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange
+		ctrl, _, uc := setupDisasterUseCase(t)
+		defer ctrl.Finish()
+
+		// Act
+		err := uc.CreateDisasterWithAreas(context.Background(), nil, nil)
+
+		// Assert
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "disaster is nil")
+	})
+
+	t.Run("リポジトリエラー", func(t *testing.T) {
+		t.Parallel()
+
+		// Arrange
+		ctrl, mockRepo, uc := setupDisasterUseCase(t)
+		defer ctrl.Finish()
+
+		disaster := &model.Disaster{
+			Type:           model.DisasterTypeEarthquake,
+			Name:           "テスト地震",
+			Year:           2020,
+			PrefectureCode: "13",
+		}
+
+		mockRepo.EXPECT().
+			CreateDisasterWithAreas(gomock.Any(), disaster, gomock.Any()).
+			Return(errors.New("database error"))
+
+		// Act
+		err := uc.CreateDisasterWithAreas(context.Background(), disaster, nil)
+
+		// Assert
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to create disaster with areas")
 	})
 }
