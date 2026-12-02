@@ -42,6 +42,10 @@ services:
       DB_PASSWORD: postgres
       GEOCODING_API_URL: https://msearch.gsi.go.jp/address-search/AddressSearch
       JSHIS_API_URL: https://www.j-shis.bosai.go.jp/
+      # goose用環境変数
+      GOOSE_DRIVER: postgres
+      GOOSE_DBSTRING: "host=db port=5432 user=postgres password=postgres dbname=safearea sslmode=disable"
+      GOOSE_MIGRATION_DIR: db/migrations
     volumes:
       - ./backend:/app
     depends_on:

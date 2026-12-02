@@ -1,5 +1,5 @@
 # Backend Dockerfile (Go)
-FROM golang:1.23-alpine
+FROM golang:1.24-alpine
 
 WORKDIR /app
 
@@ -8,6 +8,9 @@ RUN apk add --no-cache git
 
 # Air（ホットリロード）をインストール
 RUN go install github.com/air-verse/air@v1.52.3
+
+# goose（マイグレーションツール）をインストール
+RUN go install github.com/pressly/goose/v3/cmd/goose@v3.21.1
 
 # go.modをコピーして依存関係をダウンロード
 COPY go.mod ./

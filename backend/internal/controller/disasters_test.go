@@ -22,7 +22,7 @@ func setupDisastersController(t *testing.T) (*gomock.Controller, *mock.MockDisas
 	t.Helper()
 	ctrl := gomock.NewController(t)
 	mockRepo := mock.NewMockDisasterRepository(ctrl)
-	uc := usecase.NewDisasterHistoryUseCase(mockRepo)
+	uc := usecase.NewDisasterUseCase(mockRepo)
 	controller := NewDisastersController(uc)
 	return ctrl, mockRepo, controller
 }

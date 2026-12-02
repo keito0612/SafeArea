@@ -19,14 +19,15 @@ import (
 )
 
 // テスト用のセットアップヘルパー
-func setupSearchController(t *testing.T) (*gomock.Controller, *mock.MockGeocodingClient, *mock.MockDisasterRepository, *SearchController) {
+func setupSearchController(t *testing.T) (*gomock.Controller, *mock.MockGeocodingClient, *mock.MockDisasterRepository, *mock.MockRiskDataProvider, *SearchController) {
 	t.Helper()
 	ctrl := gomock.NewController(t)
 	mockGeoClient := mock.NewMockGeocodingClient(ctrl)
 	mockRepo := mock.NewMockDisasterRepository(ctrl)
-	uc := usecase.NewSearchUseCase(mockGeoClient, mockRepo)
+	mockRiskProvider := mock.NewMockRiskDataProvider(ctrl)
+	uc := usecase.NewSearchUseCase(mockGeoClient, mockRepo, mockRiskProvider)
 	controller := NewSearchController(uc)
-	return ctrl, mockGeoClient, mockRepo, controller
+	return ctrl, mockGeoClient, mockRepo, mockRiskProvider, controller
 }
 
 // HTTPリクエスト実行ヘルパー
@@ -107,10 +108,14 @@ func TestSearchController_Search(t *testing.T) {
 				t.Parallel()
 
 				// Arrange
-				ctrl, mockGeoClient, mockRepo, controller := setupSearchController(t)
+				ctrl, mockGeoClient, mockRepo, mockRiskProvider, controller := setupSearchController(t)
 				defer ctrl.Finish()
 				tt.mockGeoSetup(mockGeoClient)
 				tt.mockRepoSetup(mockRepo)
+				// RiskDataRepository returns nil (no risk data found)
+				mockRiskProvider.EXPECT().
+					FindByLatLng(gomock.Any(), gomock.Any(), gomock.Any()).
+					Return(nil, nil)
 
 				// Act
 				rec := executeSearchRequest(t, controller, tt.url)
@@ -145,7 +150,7 @@ func TestSearchController_Search(t *testing.T) {
 				t.Parallel()
 
 				// Arrange
-				ctrl, _, _, controller := setupSearchController(t)
+				ctrl, _, _, _, controller := setupSearchController(t)
 				defer ctrl.Finish()
 
 				// Act
@@ -170,7 +175,7 @@ func TestSearchController_Search(t *testing.T) {
 			t.Parallel()
 
 			// Arrange
-			ctrl, mockGeoClient, _, controller := setupSearchController(t)
+			ctrl, mockGeoClient, _, _, controller := setupSearchController(t)
 			defer ctrl.Finish()
 
 			mockGeoClient.EXPECT().
@@ -193,13 +198,16 @@ func TestSearchController_Search(t *testing.T) {
 			t.Parallel()
 
 			// Arrange
-			ctrl, mockGeoClient, mockRepo, controller := setupSearchController(t)
+			ctrl, mockGeoClient, mockRepo, mockRiskProvider, controller := setupSearchController(t)
 			defer ctrl.Finish()
 
 			setupGeocodeMock(mockGeoClient, "東京都渋谷区", 35.658, 139.701, "13113")
 			mockRepo.EXPECT().
 				FindByCity(gomock.Any(), "13", "渋谷区").
 				Return(nil, errors.New("database error"))
+			mockRiskProvider.EXPECT().
+				FindByLatLng(gomock.Any(), gomock.Any(), gomock.Any()).
+				Return(nil, nil)
 
 			// Act
 			rec := executeSearchRequest(t, controller, "/api/search?address=東京都渋谷区")
@@ -220,7 +228,7 @@ func TestSearchController_Search(t *testing.T) {
 		t.Parallel()
 
 		// Arrange
-		ctrl, mockGeoClient, mockRepo, controller := setupSearchController(t)
+		ctrl, mockGeoClient, mockRepo, mockRiskProvider, controller := setupSearchController(t)
 		defer ctrl.Finish()
 
 		setupGeocodeMock(mockGeoClient, "東京都江東区", 35.655, 139.793, "13108")
@@ -230,6 +238,9 @@ func TestSearchController_Search(t *testing.T) {
 				{ID: 1, Name: "台風19号"},
 				{ID: 2, Name: "東日本大震災"},
 			}, nil)
+		mockRiskProvider.EXPECT().
+			FindByLatLng(gomock.Any(), gomock.Any(), gomock.Any()).
+			Return(nil, nil)
 
 		// Act
 		rec := executeSearchRequest(t, controller, "/api/search?address=東京都江東区")

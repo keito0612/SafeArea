@@ -13,9 +13,11 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
 
+	"github.com/isobekeito/safearea/internal/config"
 	"github.com/isobekeito/safearea/internal/controller"
 	"github.com/isobekeito/safearea/internal/infrastructure/external"
 	"github.com/isobekeito/safearea/internal/infrastructure/persistence"
+	"github.com/isobekeito/safearea/internal/infrastructure/storage"
 	"github.com/isobekeito/safearea/internal/usecase"
 )
 
@@ -28,6 +30,8 @@ var (
 )
 
 func init() {
+	ctx := context.Background()
+
 	// Logger setup
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
@@ -43,11 +47,39 @@ func init() {
 		geocodingClient := external.NewGeocodingClient()
 		disasterRepo := persistence.NewDisasterRepository(db)
 
-		searchUseCase := usecase.NewSearchUseCase(geocodingClient, disasterRepo)
-		disasterHistoryUseCase := usecase.NewDisasterHistoryUseCase(disasterRepo)
+		// FileStorage setup
+		var fileStorage storage.FileStorage
+		dataSource := config.GetEnv("RISK_DATA_SOURCE", "local")
+
+		switch dataSource {
+		case "s3":
+			s3Storage, err := storage.NewS3FileStorage(ctx, storage.S3FileStorageConfig{
+				Bucket: config.GetEnv("RISK_DATA_S3_BUCKET", ""),
+				Prefix: config.GetEnv("RISK_DATA_S3_PREFIX", ""),
+				Region: config.GetEnv("AWS_REGION", ""),
+			})
+			if err != nil {
+				slog.Error("Failed to initialize S3 storage", "error", err)
+			} else {
+				fileStorage = s3Storage
+			}
+		default: // "local"
+			fileStorage = storage.NewLocalFileStorage(config.GetEnv("RISK_DATA_LOCAL_PATH", "data"))
+		}
+
+		// RiskDataProvider setup
+		var riskDataProvider external.RiskDataProvider
+		if fileStorage != nil {
+			riskDataProvider = external.NewRiskDataProvider(fileStorage, external.RiskDataProviderConfig{
+				FileKey: config.GetEnv("RISK_DATA_FILE_KEY", "risk_data.json"),
+			})
+		}
+
+		searchUseCase := usecase.NewSearchUseCase(geocodingClient, disasterRepo, riskDataProvider)
+		disasterUseCase := usecase.NewDisasterUseCase(disasterRepo)
 
 		searchController = controller.NewSearchController(searchUseCase)
-		disastersController = controller.NewDisastersController(disasterHistoryUseCase)
+		disastersController = controller.NewDisastersController(disasterUseCase)
 	}
 
 	// Router setup

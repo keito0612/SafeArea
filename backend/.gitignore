@@ -24,3 +24,6 @@ tmp/
 
 # Vendor (if not committing)
 # vendor/
+
+# Risk data files (large)
+data/

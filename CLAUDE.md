@@ -38,6 +38,7 @@
 - **IaC**: Terraform
 - **ホスティング**: AWS Amplify Hosting
 - **DB**: RDS PostgreSQL (t4g.micro)
+- **ストレージ**: S3 (リスクデータJSON)
 - **NAT**: NAT Instance (t4g.nano)
 - **CDN**: CloudFront
 

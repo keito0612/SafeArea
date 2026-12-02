@@ -1,4 +1,4 @@
-package usecase
+package util
 
 import (
 	"regexp"
@@ -61,6 +61,21 @@ type AddressInfo struct {
 	Prefecture     string // 都道府県名
 	PrefectureCode string // 都道府県コード
 	City           string // 市区町村名
+}
+
+// GetPrefectureCode は都道府県名から都道府県コードを取得する
+func GetPrefectureCode(prefecture string) string {
+	// 完全一致を試みる
+	if code, ok := prefectureCodeMap[prefecture]; ok {
+		return code
+	}
+	// 「県」「府」「都」がない場合も検索
+	for pref, code := range prefectureCodeMap {
+		if strings.HasPrefix(pref, prefecture) || strings.HasPrefix(prefecture, strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(pref, "県"), "府"), "都")) {
+			return code
+		}
+	}
+	return ""
 }
 
 // ParseAddress は住所文字列から都道府県と市区町村を抽出する

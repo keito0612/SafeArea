@@ -85,3 +85,17 @@ func (mr *MockDisasterRepositoryMockRecorder) FindByPrefecture(ctx, prefCode any
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindByPrefecture", reflect.TypeOf((*MockDisasterRepository)(nil).FindByPrefecture), ctx, prefCode)
 }
+
+// CreateDisasterWithAreas mocks base method.
+func (m *MockDisasterRepository) CreateDisasterWithAreas(ctx context.Context, disaster *model.Disaster, areas []*model.DisasterArea) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CreateDisasterWithAreas", ctx, disaster, areas)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// CreateDisasterWithAreas indicates an expected call of CreateDisasterWithAreas.
+func (mr *MockDisasterRepositoryMockRecorder) CreateDisasterWithAreas(ctx, disaster, areas any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateDisasterWithAreas", reflect.TypeOf((*MockDisasterRepository)(nil).CreateDisasterWithAreas), ctx, disaster, areas)
+}

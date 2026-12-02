@@ -1,4 +1,4 @@
--- +migrate Up
+-- +goose Up
 CREATE TABLE disasters (
     id BIGSERIAL PRIMARY KEY,
     type VARCHAR(20) NOT NULL,
@@ -26,5 +26,5 @@ COMMENT ON COLUMN disasters.damage IS '被害内容';
 COMMENT ON COLUMN disasters.prefecture_code IS '都道府県コード（01-47）';
 COMMENT ON COLUMN disasters.city_name IS '市区町村名';
 
--- +migrate Down
+-- +goose Down
 DROP TABLE IF EXISTS disasters;
