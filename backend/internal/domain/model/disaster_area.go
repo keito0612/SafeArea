@@ -2,22 +2,21 @@ package model
 
 import (
 	"time"
+
+	laravelmodel "go.laravel.com/model"
 )
 
-// DisasterArea は災害の被災地域を表すエンティティ
 type DisasterArea struct {
-	ID            int64    `gorm:"primaryKey;autoIncrement" json:"id"`
-	DisasterID    int64    `gorm:"not null;index" json:"disaster_id"`
-	CityName      string   `gorm:"type:varchar(100);not null;index" json:"city_name"`
-	DamageSummary string   `gorm:"type:text" json:"damage_summary"`
-	CreatedAt     time.Time `gorm:"autoCreateTime" json:"created_at"`
-	UpdatedAt     time.Time `gorm:"autoUpdateTime" json:"updated_at"`
+	laravelmodel.Model
 
-	// Relations
-	Disaster Disaster `gorm:"foreignKey:DisasterID;constraint:OnDelete:CASCADE" json:"disaster,omitempty"`
-}
+	ID            int64     `json:"id"`
+	DisasterID    int64     `json:"disaster_id"`
+	PrefectureID  *int64    `json:"prefecture_id"`
+	CityName      string    `json:"city_name"`
+	DamageSummary *string   `json:"damage_summary"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 
-// TableName はGORMのテーブル名を指定する
-func (DisasterArea) TableName() string {
-	return "disaster_areas"
+	Disaster   *Disaster   `json:"disaster,omitzero" model:"belongs_to"`
+	Prefecture *Prefecture `json:"prefecture,omitzero" model:"belongs_to"`
 }

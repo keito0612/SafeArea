@@ -1,36 +1,25 @@
-//go:generate mockgen -source=$GOFILE -destination=../../mock/mock_risk_data_provider.go -package=mock
-
 package external
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"sync"
 
-	"github.com/isobekeito/safearea/internal/domain/model"
-	"github.com/isobekeito/safearea/internal/infrastructure/storage"
-	"github.com/isobekeito/safearea/internal/util"
+	"app/internal/domain/model"
+	"app/internal/domain/repository"
+	"app/internal/util"
 )
 
-// RiskDataProvider はリスクデータへのアクセスを提供するインターフェース
-type RiskDataProvider interface {
-	// FindByMeshCode はメッシュコードでリスクデータを検索する
-	FindByMeshCode(ctx context.Context, meshCode string) (*model.MeshRiskData, error)
-
-	// FindByLatLng は緯度経度でリスクデータを検索する
-	// 内部でメッシュコードに変換して検索を行う
-	FindByLatLng(ctx context.Context, lat, lng float64) (*model.MeshRiskData, error)
-}
-
-// RiskDataProviderConfig はリスクデータプロバイダーの設定
 type RiskDataProviderConfig struct {
-	FileKey string // ファイルキー（例: "risk_data.json"）
+	Source    string
+	LocalPath string
+	S3Bucket  string
+	S3Key     string
 }
 
-// riskDataProviderImpl はRiskDataProviderの実装
 type riskDataProviderImpl struct {
-	storage storage.FileStorage
 	config  RiskDataProviderConfig
 	data    map[string]*model.MeshRiskData
 	loaded  bool
@@ -38,16 +27,32 @@ type riskDataProviderImpl struct {
 	mu      sync.RWMutex
 }
 
-// NewRiskDataProvider はRiskDataProviderの新しいインスタンスを作成する
-func NewRiskDataProvider(fileStorage storage.FileStorage, cfg RiskDataProviderConfig) RiskDataProvider {
+func NewRiskDataProvider(cfg RiskDataProviderConfig) repository.RiskDataProvider {
 	return &riskDataProviderImpl{
-		storage: fileStorage,
-		config:  cfg,
-		data:    make(map[string]*model.MeshRiskData),
+		config: cfg,
+		data:   make(map[string]*model.MeshRiskData),
 	}
 }
 
-// FindByMeshCode はメッシュコードでリスクデータを検索する
+func NewRiskDataProviderFromEnv() repository.RiskDataProvider {
+	source := os.Getenv("RISK_DATA_SOURCE")
+	if source == "" {
+		source = "local"
+	}
+
+	localPath := os.Getenv("RISK_DATA_LOCAL_PATH")
+	if localPath == "" {
+		localPath = "data/risk_data.json"
+	}
+
+	return NewRiskDataProvider(RiskDataProviderConfig{
+		Source:    source,
+		LocalPath: localPath,
+		S3Bucket:  os.Getenv("RISK_DATA_S3_BUCKET"),
+		S3Key:     os.Getenv("RISK_DATA_S3_KEY"),
+	})
+}
+
 func (r *riskDataProviderImpl) FindByMeshCode(ctx context.Context, meshCode string) (*model.MeshRiskData, error) {
 	if err := r.ensureLoaded(ctx); err != nil {
 		return nil, fmt.Errorf("failed to load risk data: %w", err)
@@ -58,20 +63,17 @@ func (r *riskDataProviderImpl) FindByMeshCode(ctx context.Context, meshCode stri
 
 	data, ok := r.data[meshCode]
 	if !ok {
-		// データがない場合はnilを返す（エラーではない）
 		return nil, nil
 	}
 
 	return data, nil
 }
 
-// FindByLatLng は緯度経度でリスクデータを検索する
 func (r *riskDataProviderImpl) FindByLatLng(ctx context.Context, lat, lng float64) (*model.MeshRiskData, error) {
 	meshCode := util.LatLngToMeshCode(lat, lng)
 	return r.FindByMeshCode(ctx, meshCode)
 }
 
-// ensureLoaded はデータがロードされていることを保証する
 func (r *riskDataProviderImpl) ensureLoaded(ctx context.Context) error {
 	r.mu.RLock()
 	if r.loaded {
@@ -84,7 +86,6 @@ func (r *riskDataProviderImpl) ensureLoaded(ctx context.Context) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	// ダブルチェック
 	if r.loaded {
 		return r.loadErr
 	}
@@ -95,11 +96,20 @@ func (r *riskDataProviderImpl) ensureLoaded(ctx context.Context) error {
 	return err
 }
 
-// loadData はFileStorageからデータをロードする
 func (r *riskDataProviderImpl) loadData(ctx context.Context) error {
-	data, err := r.storage.Get(ctx, r.config.FileKey)
-	if err != nil {
-		return fmt.Errorf("failed to get risk data file: %w", err)
+	var data []byte
+	var err error
+
+	switch r.config.Source {
+	case "local":
+		data, err = os.ReadFile(r.config.LocalPath)
+		if err != nil {
+			return fmt.Errorf("failed to read local file: %w", err)
+		}
+	case "s3":
+		return fmt.Errorf("S3 source not implemented yet")
+	default:
+		return fmt.Errorf("unknown source: %s", r.config.Source)
 	}
 
 	var riskData map[string]*model.MeshRiskData
@@ -109,21 +119,4 @@ func (r *riskDataProviderImpl) loadData(ctx context.Context) error {
 
 	r.data = riskData
 	return nil
-}
-
-// Reload はデータを強制的に再ロードする
-func (r *riskDataProviderImpl) Reload(ctx context.Context) error {
-	r.mu.Lock()
-	r.loaded = false
-	r.loadErr = nil
-	r.mu.Unlock()
-
-	return r.ensureLoaded(ctx)
-}
-
-// GetLoadedCount はロードされたメッシュ数を返す
-func (r *riskDataProviderImpl) GetLoadedCount() int {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	return len(r.data)
 }

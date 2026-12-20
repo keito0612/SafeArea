@@ -2,143 +2,122 @@ package usecase
 
 import (
 	"context"
-	"fmt"
 
-	"github.com/isobekeito/safearea/internal/domain/model"
-	"github.com/isobekeito/safearea/internal/domain/repository"
-	"github.com/isobekeito/safearea/internal/dto/response"
-	"github.com/isobekeito/safearea/internal/infrastructure/external"
-	"github.com/isobekeito/safearea/internal/util"
+	"app/internal/domain/model"
+	"app/internal/domain/repository"
+	"app/internal/dto/response"
+	"app/internal/util"
 )
 
-// searchUseCaseImpl はSearchUseCaseの実装
 type searchUseCaseImpl struct {
-	geocodingClient  external.GeocodingClient
+	geocodingClient  repository.GeocodingClient
+	riskDataProvider repository.RiskDataProvider
 	disasterRepo     repository.DisasterRepository
-	riskDataProvider external.RiskDataProvider
 }
 
-// NewSearchUseCase はSearchUseCaseの新しいインスタンスを作成する
 func NewSearchUseCase(
-	geocodingClient external.GeocodingClient,
+	geocodingClient repository.GeocodingClient,
+	riskDataProvider repository.RiskDataProvider,
 	disasterRepo repository.DisasterRepository,
-	riskDataProvider external.RiskDataProvider,
 ) SearchUseCase {
 	return &searchUseCaseImpl{
 		geocodingClient:  geocodingClient,
-		disasterRepo:     disasterRepo,
 		riskDataProvider: riskDataProvider,
+		disasterRepo:     disasterRepo,
 	}
 }
 
-// Search は住所から災害リスクを検索する
 func (u *searchUseCaseImpl) Search(ctx context.Context, address string) (*response.SearchResponse, error) {
-	// 1. ジオコーディング（住所→緯度経度）
 	geocodeResult, err := u.geocodingClient.Geocode(ctx, address)
 	if err != nil {
-		return nil, fmt.Errorf("failed to geocode address: %w", err)
+		return nil, err
 	}
 
-	// 2. 住所から都道府県・市区町村を抽出
-	addrInfo := util.ParseAddress(address)
+	riskData, err := u.riskDataProvider.FindByLatLng(ctx, geocodeResult.Coordinates.Lat, geocodeResult.Coordinates.Lng)
+	if err != nil {
+		return nil, err
+	}
 
-	// 3. 災害履歴件数を取得
-	var disasterCount int
-	if addrInfo.PrefectureCode != "" {
-		if addrInfo.City != "" {
-			disasterModels, err := u.disasterRepo.FindByCity(ctx, addrInfo.PrefectureCode, addrInfo.City)
+	resp := u.buildSearchResponse(address, geocodeResult, riskData)
+
+	// まずaddressCodeから都道府県コードを取得
+	prefCode := util.ExtractPrefectureCode(geocodeResult.AddressCode)
+	// addressCodeが空の場合は住所文字列から抽出
+	if prefCode == "" {
+		prefCode = util.ExtractPrefectureCodeFromAddress(address)
+	}
+	if prefCode != "" {
+		// 都道府県テーブルからIDを取得してリレーションで検索
+		pref, err := u.disasterRepo.FindPrefectureByCode(ctx, prefCode)
+		if err == nil && pref != nil {
+			count, err := u.disasterRepo.CountByPrefectureID(ctx, pref.ID)
 			if err == nil {
-				disasterCount = len(disasterModels)
-			}
-		} else {
-			disasterModels, err := u.disasterRepo.FindByPrefecture(ctx, addrInfo.PrefectureCode)
-			if err == nil {
-				disasterCount = len(disasterModels)
+				resp.DisasterHistoryCount = count
 			}
 		}
 	}
 
-	// 4. リスクデータを取得
-	var risks []response.RiskItem
-	var tags []string
-	overallRisk := "unknown"
+	return resp, nil
+}
 
-	riskData, err := u.riskDataProvider.FindByLatLng(ctx, geocodeResult.Coordinates.Lat, geocodeResult.Coordinates.Lng)
-	if err != nil {
-		// リスクデータ取得に失敗してもエラーにはしない（ログ出力のみ）
-		// TODO: ログ出力を追加
-	} else if riskData != nil {
-		risks = buildRisks(riskData)
-		tags = buildTags(riskData)
-		overallRisk = string(riskData.CalculateOverallRisk())
-	}
-
-	return &response.SearchResponse{
+func (u *searchUseCaseImpl) buildSearchResponse(address string, geocode *repository.GeocodingResult, riskData *model.MeshRiskData) *response.SearchResponse {
+	resp := &response.SearchResponse{
 		Address: address,
 		Coordinates: response.Coordinates{
-			Lat: geocodeResult.Coordinates.Lat,
-			Lng: geocodeResult.Coordinates.Lng,
+			Lat: geocode.Coordinates.Lat,
+			Lng: geocode.Coordinates.Lng,
 		},
-		OverallRisk:          overallRisk,
-		Risks:                risks,
-		Tags:                 tags,
-		DisasterHistoryCount: disasterCount,
-	}, nil
-}
+		OverallRisk: string(model.RiskLevelUnknown),
+		Risks:       []response.RiskItem{},
+		Tags:        []string{},
+	}
 
-// buildRisks はリスクデータからRiskItemのスライスを構築する
-func buildRisks(data *model.MeshRiskData) []response.RiskItem {
-	var risks []response.RiskItem
+	if riskData == nil {
+		return resp
+	}
 
-	if data.Earthquake != nil {
-		risks = append(risks, response.RiskItem{
+	resp.OverallRisk = string(riskData.CalculateOverallRisk())
+
+	if riskData.Earthquake != nil {
+		resp.Risks = append(resp.Risks, response.RiskItem{
 			Type:        string(model.RiskTypeEarthquake),
-			Level:       string(data.Earthquake.Level),
-			Description: data.Earthquake.Description,
+			Level:       string(riskData.Earthquake.Level),
+			Description: riskData.Earthquake.Description,
 		})
 	}
-
-	if data.Liquefaction != nil {
-		risks = append(risks, response.RiskItem{
+	if riskData.Liquefaction != nil {
+		resp.Risks = append(resp.Risks, response.RiskItem{
 			Type:        string(model.RiskTypeLiquefaction),
-			Level:       string(data.Liquefaction.Level),
-			Description: data.Liquefaction.Description,
+			Level:       string(riskData.Liquefaction.Level),
+			Description: riskData.Liquefaction.Description,
 		})
 	}
-
-	if data.Flood != nil {
-		risks = append(risks, response.RiskItem{
+	if riskData.Flood != nil {
+		resp.Risks = append(resp.Risks, response.RiskItem{
 			Type:        string(model.RiskTypeFlood),
-			Level:       string(data.Flood.Level),
-			Description: data.Flood.Description,
+			Level:       string(riskData.Flood.Level),
+			Description: riskData.Flood.Description,
 		})
 	}
-
-	if data.Landslide != nil {
-		risks = append(risks, response.RiskItem{
+	if riskData.Landslide != nil {
+		resp.Risks = append(resp.Risks, response.RiskItem{
 			Type:        string(model.RiskTypeLandslide),
-			Level:       string(data.Landslide.Level),
-			Description: data.Landslide.Description,
+			Level:       string(riskData.Landslide.Level),
+			Description: riskData.Landslide.Description,
 		})
 	}
-
-	if data.Tsunami != nil {
-		risks = append(risks, response.RiskItem{
+	if riskData.Tsunami != nil {
+		resp.Risks = append(resp.Risks, response.RiskItem{
 			Type:        string(model.RiskTypeTsunami),
-			Level:       string(data.Tsunami.Level),
-			Description: data.Tsunami.Description,
+			Level:       string(riskData.Tsunami.Level),
+			Description: riskData.Tsunami.Description,
 		})
 	}
 
-	return risks
-}
-
-// buildTags は高リスクのタグを構築する（highまたはmediumのリスク種別）
-func buildTags(data *model.MeshRiskData) []string {
-	highRiskTypes := data.GetHighRiskTypes()
-	tags := make([]string, len(highRiskTypes))
-	for i, t := range highRiskTypes {
-		tags[i] = string(t)
+	highRiskTypes := riskData.GetHighRiskTypes()
+	for _, rt := range highRiskTypes {
+		resp.Tags = append(resp.Tags, string(rt))
 	}
-	return tags
+
+	return resp
 }

@@ -87,7 +87,6 @@ func TestMeshCodeToLatLng(t *testing.T) {
 				return
 			}
 			if !tt.wantErr {
-				// 中心座標なので、ある程度の誤差を許容
 				if math.Abs(lat-tt.expectedLat) > 0.01 {
 					t.Errorf("MeshCodeToLatLng(%s) lat = %f, expected %f", tt.meshCode, lat, tt.expectedLat)
 				}
@@ -100,7 +99,6 @@ func TestMeshCodeToLatLng(t *testing.T) {
 }
 
 func TestLatLngToMeshCodeAndBack(t *testing.T) {
-	// 緯度経度 → メッシュコード → 緯度経度 の往復テスト
 	tests := []struct {
 		name string
 		lat  float64
@@ -131,8 +129,6 @@ func TestLatLngToMeshCodeAndBack(t *testing.T) {
 				t.Errorf("MeshCodeToLatLng(%s) unexpected error: %v", meshCode, err)
 				return
 			}
-			// 3次メッシュの1辺は約1km（緯度30秒、経度45秒）なので、
-			// 中心座標との誤差は最大でも半分程度
 			if math.Abs(lat-tt.lat) > 0.01 || math.Abs(lng-tt.lng) > 0.01 {
 				t.Errorf("Round trip failed: original (%f, %f) -> mesh %s -> (%f, %f)",
 					tt.lat, tt.lng, meshCode, lat, lng)
@@ -153,7 +149,6 @@ func TestGetNeighborMeshCodes(t *testing.T) {
 		t.Errorf("GetNeighborMeshCodes(%s) returned %d neighbors, expected 8", meshCode, len(neighbors))
 	}
 
-	// 中心のメッシュコードが含まれていないことを確認
 	for _, n := range neighbors {
 		if n == meshCode {
 			t.Errorf("GetNeighborMeshCodes(%s) should not include the original mesh code", meshCode)
@@ -162,7 +157,6 @@ func TestGetNeighborMeshCodes(t *testing.T) {
 }
 
 func TestCalculateMeshDistance(t *testing.T) {
-	// 隣接するメッシュ間の距離は約1km程度
 	meshCode1 := "53394611"
 	meshCode2 := "53394612"
 
@@ -172,8 +166,103 @@ func TestCalculateMeshDistance(t *testing.T) {
 		return
 	}
 
-	// 隣接メッシュ間は約1km（経度方向）
 	if distance < 0.5 || distance > 2.0 {
 		t.Errorf("CalculateMeshDistance(%s, %s) = %f km, expected around 1 km", meshCode1, meshCode2, distance)
+	}
+}
+
+func TestExtractPrefectureCode(t *testing.T) {
+	tests := []struct {
+		name        string
+		addressCode string
+		expected    string
+	}{
+		{
+			name:        "valid code",
+			addressCode: "13101",
+			expected:    "13",
+		},
+		{
+			name:        "short code",
+			addressCode: "1",
+			expected:    "",
+		},
+		{
+			name:        "empty",
+			addressCode: "",
+			expected:    "",
+		},
+		{
+			name:        "exactly 2 chars",
+			addressCode: "13",
+			expected:    "13",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := ExtractPrefectureCode(tt.addressCode)
+			if result != tt.expected {
+				t.Errorf("ExtractPrefectureCode(%s) = %s, expected %s", tt.addressCode, result, tt.expected)
+			}
+		})
+	}
+}
+
+func TestExtractPrefectureCodeFromAddress(t *testing.T) {
+	tests := []struct {
+		name     string
+		address  string
+		expected string
+	}{
+		{
+			name:     "東京都",
+			address:  "東京都渋谷区",
+			expected: "13",
+		},
+		{
+			name:     "大阪府",
+			address:  "大阪府大阪市北区",
+			expected: "27",
+		},
+		{
+			name:     "北海道",
+			address:  "北海道札幌市中央区",
+			expected: "01",
+		},
+		{
+			name:     "京都府",
+			address:  "京都府京都市",
+			expected: "26",
+		},
+		{
+			name:     "神奈川県",
+			address:  "神奈川県横浜市",
+			expected: "14",
+		},
+		{
+			name:     "兵庫県",
+			address:  "兵庫県神戸市",
+			expected: "28",
+		},
+		{
+			name:     "empty",
+			address:  "",
+			expected: "",
+		},
+		{
+			name:     "invalid",
+			address:  "渋谷区",
+			expected: "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := ExtractPrefectureCodeFromAddress(tt.address)
+			if result != tt.expected {
+				t.Errorf("ExtractPrefectureCodeFromAddress(%s) = %s, expected %s", tt.address, result, tt.expected)
+			}
+		})
 	}
 }
