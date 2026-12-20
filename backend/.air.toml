@@ -1,36 +1,20 @@
-# Air configuration for Go hot-reload
 root = "."
 tmp_dir = "tmp"
 
 [build]
-  bin = "./tmp/main"
-  cmd = "go build -o ./tmp/main ./cmd/api/main.go"
-  delay = 1000
-  exclude_dir = ["assets", "tmp", "vendor", "db"]
-  exclude_file = []
-  exclude_regex = ["_test.go"]
-  exclude_unchanged = false
-  follow_symlink = false
-  full_bin = ""
-  include_dir = []
-  include_ext = ["go", "tpl", "tmpl", "html"]
-  kill_delay = "0s"
-  log = "build-errors.log"
-  send_interrupt = false
-  stop_on_error = true
-
-[color]
-  app = ""
-  build = "yellow"
-  main = "magenta"
-  runner = "green"
-  watcher = "cyan"
+cmd = "go build -o ./tmp/main ."
+bin = "tmp/main"
+args_bin = ["--host", "0.0.0.0"]
+include_ext = ["go"]
+include_file = ["go.mod", "go.sum", ".env"]
+exclude_dir = ["bootstrap/ssr", "node_modules", "public", "resources", "storage", "tmp"]
+delay = 1000
+send_interrupt = true
+kill_delay = "5s"
+log = "build-errors.log"
 
 [log]
-  time = false
+main_only = true
 
 [misc]
-  clean_on_exit = true
-
-[screen]
-  clear_on_rebuild = false
+clean_on_exit = true

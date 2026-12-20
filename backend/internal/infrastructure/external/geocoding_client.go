@@ -1,5 +1,3 @@
-//go:generate mockgen -source=$GOFILE -destination=../../mock/mock_geocoding_client.go -package=mock
-
 package external
 
 import (
@@ -9,70 +7,49 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+
+	"app/internal/domain/repository"
 )
 
 const (
 	defaultGeocodingURL = "https://msearch.gsi.go.jp/address-search/AddressSearch"
-	defaultTimeout      = 5 * time.Second
+	geocodingTimeout    = 5 * time.Second
 	maxRetries          = 1
 )
 
-// Coordinates は緯度経度を表す
-type Coordinates struct {
-	Lat float64 `json:"lat"`
-	Lng float64 `json:"lng"`
-}
-
-// GeocodingResult はジオコーディング結果を表す
-type GeocodingResult struct {
-	Coordinates Coordinates `json:"coordinates"`
-	AddressCode string      `json:"address_code"`
-}
-
-// geocodingResponse は国土地理院APIのレスポンス
 type geocodingResponse struct {
 	Geometry struct {
-		Coordinates []float64 `json:"coordinates"` // [lng, lat]
+		Coordinates []float64 `json:"coordinates"`
 	} `json:"geometry"`
 	Properties struct {
 		AddressCode string `json:"addressCode"`
 	} `json:"properties"`
 }
 
-// GeocodingClient はジオコーディングAPIクライアントのインターフェース
-type GeocodingClient interface {
-	// Geocode は住所から緯度経度を取得する
-	Geocode(ctx context.Context, address string) (*GeocodingResult, error)
-}
-
-// geocodingClientImpl はGeocodingClientの実装
 type geocodingClientImpl struct {
 	baseURL    string
 	httpClient *http.Client
 }
 
-// NewGeocodingClient はGeocodingClientの新しいインスタンスを作成する
-func NewGeocodingClient() GeocodingClient {
+func NewGeocodingClient() repository.GeocodingClient {
 	return &geocodingClientImpl{
 		baseURL: defaultGeocodingURL,
 		httpClient: &http.Client{
-			Timeout: defaultTimeout,
+			Timeout: geocodingTimeout,
 		},
 	}
 }
 
-// NewGeocodingClientWithURL はカスタムURLでGeocodingClientを作成する（テスト用）
-func NewGeocodingClientWithURL(baseURL string) GeocodingClient {
+func NewGeocodingClientWithURL(baseURL string) repository.GeocodingClient {
 	return &geocodingClientImpl{
 		baseURL: baseURL,
 		httpClient: &http.Client{
-			Timeout: defaultTimeout,
+			Timeout: geocodingTimeout,
 		},
 	}
 }
 
-// Geocode は住所から緯度経度を取得する
-func (c *geocodingClientImpl) Geocode(ctx context.Context, address string) (*GeocodingResult, error) {
+func (c *geocodingClientImpl) Geocode(ctx context.Context, address string) (*repository.GeocodingResult, error) {
 	var lastErr error
 
 	for i := 0; i <= maxRetries; i++ {
@@ -82,12 +59,10 @@ func (c *geocodingClientImpl) Geocode(ctx context.Context, address string) (*Geo
 		}
 		lastErr = err
 
-		// コンテキストがキャンセルされた場合はリトライしない
 		if ctx.Err() != nil {
 			return nil, fmt.Errorf("geocoding cancelled: %w", ctx.Err())
 		}
 
-		// リトライ前に少し待機
 		if i < maxRetries {
 			time.Sleep(100 * time.Millisecond)
 		}
@@ -96,8 +71,7 @@ func (c *geocodingClientImpl) Geocode(ctx context.Context, address string) (*Geo
 	return nil, fmt.Errorf("geocoding failed after retries: %w", lastErr)
 }
 
-func (c *geocodingClientImpl) doGeocode(ctx context.Context, address string) (*GeocodingResult, error) {
-	// URLを構築
+func (c *geocodingClientImpl) doGeocode(ctx context.Context, address string) (*repository.GeocodingResult, error) {
 	reqURL := fmt.Sprintf("%s?q=%s", c.baseURL, url.QueryEscape(address))
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
@@ -124,14 +98,13 @@ func (c *geocodingClientImpl) doGeocode(ctx context.Context, address string) (*G
 		return nil, fmt.Errorf("no results found for address: %s", address)
 	}
 
-	// 最初の結果を使用
 	first := results[0]
 	if len(first.Geometry.Coordinates) < 2 {
 		return nil, fmt.Errorf("invalid coordinates in response")
 	}
 
-	return &GeocodingResult{
-		Coordinates: Coordinates{
+	return &repository.GeocodingResult{
+		Coordinates: repository.Coordinates{
 			Lng: first.Geometry.Coordinates[0],
 			Lat: first.Geometry.Coordinates[1],
 		},

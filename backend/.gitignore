@@ -1,29 +1,23 @@
-# Environment files
-.env
-.env.local
-.env.*.local
-
-# Binary
-bootstrap
-main
-
-# IDE
-.idea/
-.vscode/
-
-# OS
+*.log
 .DS_Store
-
-# Test
-coverage.out
-coverage.html
-
-# Log
-build-errors.log
-tmp/
-
-# Vendor (if not committing)
-# vendor/
-
-# Risk data files (large)
-data/
+.env
+.env.backup
+.env.production
+/.codex
+/.cursor/
+/.idea
+/.nova
+/.vite
+/.vscode
+/.zed
+/app
+/app.exe
+/bootstrap/ssr
+/node_modules
+/public/build
+/public/hot
+/storage/framework/air
+/storage/framework/air-queue
+Thumbs.db
+/tmp
+/data/*.json

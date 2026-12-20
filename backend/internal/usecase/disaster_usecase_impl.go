@@ -2,75 +2,78 @@ package usecase
 
 import (
 	"context"
-	"fmt"
 
-	"github.com/isobekeito/safearea/internal/domain/model"
-	"github.com/isobekeito/safearea/internal/domain/repository"
-	"github.com/isobekeito/safearea/internal/dto/response"
-	"github.com/isobekeito/safearea/internal/util"
+	domainmodel "app/internal/domain/model"
+	"app/internal/domain/repository"
+	"app/internal/dto/response"
+	"app/internal/util"
 )
 
-// disasterUseCaseImpl はDisasterUseCaseの実装
 type disasterUseCaseImpl struct {
-	disasterRepo repository.DisasterRepository
+	geocodingClient repository.GeocodingClient
+	disasterRepo    repository.DisasterRepository
 }
 
-// NewDisasterUseCase はDisasterUseCaseの新しいインスタンスを作成する
-func NewDisasterUseCase(disasterRepo repository.DisasterRepository) DisasterUseCase {
+func NewDisasterUseCase(
+	geocodingClient repository.GeocodingClient,
+	disasterRepo repository.DisasterRepository,
+) DisasterUseCase {
 	return &disasterUseCaseImpl{
-		disasterRepo: disasterRepo,
+		geocodingClient: geocodingClient,
+		disasterRepo:    disasterRepo,
 	}
 }
 
-// GetDisasterHistory は住所から災害履歴を取得する
 func (u *disasterUseCaseImpl) GetDisasterHistory(ctx context.Context, address string) (*response.DisasterHistoryResponse, error) {
-	// 住所から都道府県・市区町村を抽出
-	addrInfo := util.ParseAddress(address)
-	if addrInfo.PrefectureCode == "" {
-		return nil, fmt.Errorf("invalid address: prefecture not found")
-	}
-
-	var disasterModels []*model.Disaster
-	var err error
-
-	if addrInfo.City != "" {
-		// 市区町村が特定できる場合は市区町村で検索
-		disasterModels, err = u.disasterRepo.FindByCity(ctx, addrInfo.PrefectureCode, addrInfo.City)
-	} else {
-		// 都道府県のみの場合は都道府県で検索
-		disasterModels, err = u.disasterRepo.FindByPrefecture(ctx, addrInfo.PrefectureCode)
-	}
-
+	geocodeResult, err := u.geocodingClient.Geocode(ctx, address)
 	if err != nil {
-		return nil, fmt.Errorf("failed to find disasters: %w", err)
+		return nil, err
 	}
 
-	// レスポンスに変換
-	disasters := make([]response.DisasterItem, 0, len(disasterModels))
-	for _, d := range disasterModels {
-		disasters = append(disasters, response.DisasterItem{
+	// まずaddressCodeから都道府県コードを取得
+	prefCode := util.ExtractPrefectureCode(geocodeResult.AddressCode)
+	// addressCodeが空の場合は住所文字列から抽出
+	if prefCode == "" {
+		prefCode = util.ExtractPrefectureCodeFromAddress(address)
+	}
+	if prefCode == "" {
+		return &response.DisasterHistoryResponse{
+			Disasters: []response.DisasterItem{},
+		}, nil
+	}
+
+	// 都道府県テーブルからIDを取得してリレーションで検索
+	pref, err := u.disasterRepo.FindPrefectureByCode(ctx, prefCode)
+	if err != nil || pref == nil {
+		return &response.DisasterHistoryResponse{
+			Disasters: []response.DisasterItem{},
+		}, nil
+	}
+
+	disasterList, err := u.disasterRepo.FindByPrefectureID(ctx, pref.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	return &response.DisasterHistoryResponse{
+		Disasters: u.convertToDisasterItems(disasterList),
+	}, nil
+}
+
+func (u *disasterUseCaseImpl) convertToDisasterItems(disasters []domainmodel.Disaster) []response.DisasterItem {
+	items := make([]response.DisasterItem, len(disasters))
+	for i, d := range disasters {
+		damage := ""
+		if d.Damage != nil {
+			damage = *d.Damage
+		}
+		items[i] = response.DisasterItem{
 			ID:     d.ID,
 			Type:   string(d.Type),
 			Name:   d.Name,
 			Year:   d.Year,
-			Damage: d.Damage,
-		})
+			Damage: damage,
+		}
 	}
-
-	return &response.DisasterHistoryResponse{
-		Disasters: disasters,
-	}, nil
-}
-
-// CreateDisasterWithAreas は災害とその被災地域を作成する
-func (u *disasterUseCaseImpl) CreateDisasterWithAreas(ctx context.Context, disaster *model.Disaster, areas []*model.DisasterArea) error {
-	if disaster == nil {
-		return fmt.Errorf("disaster is nil")
-	}
-
-	if err := u.disasterRepo.CreateDisasterWithAreas(ctx, disaster, areas); err != nil {
-		return fmt.Errorf("failed to create disaster with areas: %w", err)
-	}
-
-	return nil
+	return items
 }

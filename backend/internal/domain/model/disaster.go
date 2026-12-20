@@ -2,37 +2,34 @@ package model
 
 import (
 	"time"
+
+	laravelmodel "go.laravel.com/model"
 )
 
-// DisasterType は災害種別を表す
 type DisasterType string
 
 const (
-	DisasterTypeEarthquake DisasterType = "earthquake" // 地震
-	DisasterTypeFlood      DisasterType = "flood"      // 洪水
-	DisasterTypeTsunami    DisasterType = "tsunami"    // 津波
-	DisasterTypeLandslide  DisasterType = "landslide"  // 土砂災害
-	DisasterTypeTyphoon    DisasterType = "typhoon"    // 台風
-	DisasterTypeOther      DisasterType = "other"      // その他
+	DisasterTypeEarthquake DisasterType = "earthquake"
+	DisasterTypeFlood      DisasterType = "flood"
+	DisasterTypeTsunami    DisasterType = "tsunami"
+	DisasterTypeLandslide  DisasterType = "landslide"
+	DisasterTypeTyphoon    DisasterType = "typhoon"
+	DisasterTypeOther      DisasterType = "other"
 )
 
-// Disaster は過去の災害データを表すエンティティ
 type Disaster struct {
-	ID             int64        `gorm:"primaryKey;autoIncrement" json:"id"`
-	Type           DisasterType `gorm:"type:varchar(20);not null;index" json:"type"`
-	Name           string       `gorm:"type:varchar(100);not null" json:"name"`
-	Year           int          `gorm:"not null;index" json:"year"`
-	Damage         string       `gorm:"type:text" json:"damage"`
-	PrefectureCode string       `gorm:"type:varchar(2);not null;index" json:"prefecture_code"`
-	CityName       string       `gorm:"type:varchar(100)" json:"city_name"`
-	CreatedAt      time.Time    `gorm:"autoCreateTime" json:"created_at"`
-	UpdatedAt      time.Time    `gorm:"autoUpdateTime" json:"updated_at"`
+	laravelmodel.Model
 
-	// Relations
-	DisasterAreas []DisasterArea `gorm:"foreignKey:DisasterID" json:"disaster_areas,omitempty"`
-}
+	ID           int64        `json:"id"`
+	Type         DisasterType `json:"type"`
+	Name         string       `json:"name"`
+	Year         int          `json:"year"`
+	Damage       *string      `json:"damage"`
+	PrefectureID *int64       `json:"prefecture_id"`
+	CityName     *string      `json:"city_name"`
+	CreatedAt    time.Time    `json:"created_at"`
+	UpdatedAt    time.Time    `json:"updated_at"`
 
-// TableName はGORMのテーブル名を指定する
-func (Disaster) TableName() string {
-	return "disasters"
+	Prefecture    *Prefecture    `json:"prefecture,omitzero" model:"belongs_to"`
+	DisasterAreas []DisasterArea `json:"disaster_areas,omitzero" model:"has_many"`
 }

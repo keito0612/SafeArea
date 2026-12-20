@@ -1,64 +1,185 @@
-# SafeArea Backend - Claude Code 指示書
+@AGENTS.md
 
-## プロジェクト概要
+# SafeArea API - Laravel for Go
 
-| 項目 | 内容 |
-|------|------|
-| アプリ名 | SafeArea Backend |
-| 概要 | 災害リスク可視化APIサービス |
-| 言語 | Go 1.23 |
-| ランタイム | AWS Lambda |
+## 概要
 
-## 技術スタック
-
-| 項目 | 技術 |
-|------|------|
-| ルーター | chi |
-| ORM | GORM |
-| DB | PostgreSQL |
-| バリデーション | go-playground/validator |
-| ログ | log/slog (標準) |
+SafeAreaは災害リスク可視化APIサービスです。住所から災害リスク情報と過去の災害履歴を取得できます。
 
 ## アーキテクチャ
 
-レイヤードアーキテクチャを採用
+レイヤードアーキテクチャ + MVC パターンを採用しています。
 
 ```
 Controller → UseCase → Repository → DB (災害履歴)
                 ↓
-            RiskDataProvider → S3/ローカルファイル (リスクデータJSON)
+            RiskDataProvider → ローカルファイル/S3 (リスクデータJSON)
                 ↓
             GeocodingClient → 国土地理院API
 ```
 
-※ Repository = DB操作、Provider/Client = 外部リソースアクセス として役割を分離
+## APIエンドポイント
 
-### フォルダ構成
+| Method | Path | 説明 |
+|--------|------|------|
+| GET | `/api/health` | ヘルスチェック |
+| GET | `/api/search?address=xxx` | 災害リスク検索 |
+| GET | `/api/search/disasters?address=xxx` | 過去の災害履歴 |
+
+## プロジェクト構成
 
 ```
-cmd/
-├── api/                  # Lambda API エントリーポイント
-├── batch/                # バッチ処理
-└── tools/                # データ変換ツール
-    └── convert_risk_data/ # リスクデータ変換CLI
-
-data/                     # リスクデータJSON（gitignore対象）
-
 internal/
-├── controller/           # コントローラー層（HTTP処理）
-├── usecase/              # ユースケース層（ビジネスロジック）
-│   ├── xxx_usecase.go    # インターフェース
-│   └── xxx_usecase_impl.go # 実装
-├── domain/               # ドメイン層
-│   ├── model/            # エンティティ（MeshRiskData等）
-│   └── repository/       # リポジトリインターフェース
-├── infrastructure/       # インフラストラクチャ層
-│   ├── persistence/      # DB関連リポジトリ実装
-│   └── external/         # 外部リソースアクセス（API、S3、ファイル等）
-├── util/                 # ユーティリティ（メッシュコード変換等）
-└── dto/                  # DTO
-    ├── request/
-    └── response/
+├── controller/              # コントローラー層（HTTP処理）
+│   ├── health_controller.go
+│   ├── search_controller.go
+│   └── disaster_controller.go
+├── usecase/                 # ユースケース層（ビジネスロジック）
+│   ├── search_usecase.go        # インターフェース
+│   ├── search_usecase_impl.go   # 実装
+│   ├── disaster_usecase.go
+│   └── disaster_usecase_impl.go
+├── domain/                  # ドメイン層
+│   ├── model/               # エンティティ
+│   │   ├── disaster.go
+│   │   ├── disaster_area.go
+│   │   └── risk.go          # MeshRiskData等
+│   └── repository/          # リポジトリインターフェース
+│       ├── disaster_repository.go
+│       ├── risk_data_provider.go
+│       └── geocoding_client.go
+├── infrastructure/          # インフラストラクチャ層
+│   ├── persistence/         # DB関連リポジトリ実装
+│   │   └── disaster_repository.go
+│   └── external/            # 外部リソースアクセス
+│       ├── geocoding_client.go
+│       ├── risk_data_provider.go
+│       ├── jshis_client.go      # J-SHIS APIクライアント
+│       └── hazardmap_client.go  # ハザードマップタイルクライアント
+├── batch/                   # バッチ処理
+│   ├── job.go               # BatchJobインターフェース
+│   ├── orchestrator.go      # バッチオーケストレーター
+│   ├── jshis_importer.go    # J-SHISインポーター
+│   ├── hazardmap_importer.go # ハザードマップインポーター
+│   ├── tile_analyzer.go     # タイル画像解析
+│   └── risk_data_merger.go  # リスクデータマージャー
+├── dto/                     # DTO
+│   ├── request/
+│   │   └── search.go
+│   ├── response/
+│   │   ├── search.go
+│   │   ├── disaster.go
+│   │   └── error.go
+│   └── external/
+│       └── jshis_response.go # J-SHIS APIレスポンス
+└── util/                    # ユーティリティ
+    └── mesh.go              # メッシュコード変換
+
+cmd/
+└── batch/
+    └── orchestrator/
+        └── main.go          # バッチオーケストレーターエントリーポイント
+
+services/
+└── services.go              # DIコンテナ（全レイヤーのワイヤリング）
+
+routes/
+└── api.go                   # APIルート定義
+
+data/
+└── risk_data.json           # リスクデータ（ローカル開発用）
+```
+
+## 環境変数
+
+### API
+
+| 変数名 | 説明 | デフォルト |
+|--------|------|-----------|
+| `RISK_DATA_SOURCE` | リスクデータソース (local/s3) | `local` |
+| `RISK_DATA_LOCAL_PATH` | ローカルファイルパス | `data/risk_data.json` |
+| `RISK_DATA_S3_BUCKET` | S3バケット名 | - |
+| `RISK_DATA_S3_KEY` | S3オブジェクトキー | - |
+
+### バッチ処理
+
+| 変数名 | 説明 | デフォルト |
+|--------|------|-----------|
+| `ENV` | 環境 (local/production) | `local` |
+| `BATCH_CONTINUE_ON_ERROR` | 失敗時に継続するか | `true` |
+| `BATCH_TIMEOUT_MINUTES` | タイムアウト（分） | `60` |
+| `BATCH_INTERVAL_MINUTES` | カスタム実行間隔（分） | - |
+| `JSHIS_RATE_LIMIT` | J-SHIS APIレートリミット（req/sec） | `1` |
+| `JSHIS_PREFECTURES` | 対象都道府県コード（カンマ区切り） | 全都道府県 |
+| `HAZARDMAP_RATE_LIMIT` | ハザードマップAPIレートリミット（req/sec） | `5` |
+| `HAZARDMAP_MESHCODES` | 対象メッシュコード（カンマ区切り） | - |
+
+## バッチ処理
+
+リスクデータを外部APIから取得・更新するバッチ処理システム。
+
+### スケジュール
+
+| 環境 | 実行間隔 |
+|------|----------|
+| ローカル (`ENV=local`) | 10分ごと |
+| 本番 (`ENV=production`) | 1ヶ月ごと |
+
+※ `BATCH_INTERVAL_MINUTES` でカスタム間隔を指定可能
+
+### 実行方法
+
+```bash
+# 単発実行（全ジョブ）
+go run cmd/batch/orchestrator/main.go
+
+# スケジューラーモード（定期実行）
+go run cmd/batch/orchestrator/main.go --scheduler
+
+# ローカル環境でスケジューラー起動（10分間隔）
+ENV=local go run cmd/batch/orchestrator/main.go --scheduler
+
+# 本番環境でスケジューラー起動（1ヶ月間隔）
+ENV=production go run cmd/batch/orchestrator/main.go --scheduler
+
+# dry-runモード
+go run cmd/batch/orchestrator/main.go --dry-run
+
+# 特定ジョブのみ実行
+go run cmd/batch/orchestrator/main.go --job=jshis_importer
+
+# 並列実行
+go run cmd/batch/orchestrator/main.go --parallel
+
+# ジョブ一覧表示
+go run cmd/batch/orchestrator/main.go --list
+
+# カスタム間隔でスケジューラー起動（5分間隔）
+BATCH_INTERVAL_MINUTES=5 go run cmd/batch/orchestrator/main.go --scheduler
+```
+
+### ジョブ一覧
+
+| ジョブ名 | 説明 |
+|---------|------|
+| `jshis_importer` | J-SHISから地震・液状化データを取得 |
+| `hazardmap_importer` | ハザードマップポータルから洪水・津波・土砂データを取得 |
+| `risk_data_merger` | 各ソースのリスクデータをマージ |
+
+## 開発コマンド
+
+```bash
+# Docker環境起動
+docker-compose up -d
+
+# マイグレーション
+docker-compose exec app laravel migrate
+
+# 開発サーバー（Airによるホットリロード）
+docker-compose up
+
+# テスト
+go test ./...
 ```
 
 ## コーディング規約
@@ -68,225 +189,13 @@ internal/
 | 対象 | 規則 | 例 |
 |------|------|-----|
 | ファイル名 | snake_case | `risk_usecase.go` |
-| 構造体 | PascalCase | `RiskUseCase` |
-| インターフェース | PascalCase | `RiskRepository` |
-| メソッド | PascalCase | `GetRisk` |
+| 構造体 | PascalCase | `SearchUseCase` |
+| インターフェース | PascalCase | `DisasterRepository` |
+| メソッド | PascalCase | `GetDisasterHistory` |
 | 変数 | camelCase | `riskLevel` |
 
-### インターフェース
+### レイヤー間の依存関係
 
-- UseCaseとRepositoryは必ずインターフェースを定義
-- テスト時にモック化できるようにする
-
-```go
-// Good
-type RiskUseCase interface {
-    GetRisk(ctx context.Context, address string) (*response.RiskResponse, error)
-}
-
-type riskUseCaseImpl struct {
-    repo repository.RiskRepository
-}
-
-// Bad - インターフェースなし
-type RiskUseCase struct {
-    repo *RiskRepositoryImpl
-}
-```
-
-### エラーハンドリング
-
-```go
-// Good - エラーをラップ
-if err != nil {
-    return nil, fmt.Errorf("failed to get risk: %w", err)
-}
-
-// Bad - エラー無視
-risk, _ := repo.Find(ctx, id)
-```
-
-### コンテキスト
-
-- 全てのメソッドの第一引数は `context.Context`
-
-```go
-// Good
-func (u *riskUseCaseImpl) GetRisk(ctx context.Context, address string) (*RiskResponse, error)
-
-// Bad
-func (u *riskUseCaseImpl) GetRisk(address string) (*RiskResponse, error)
-```
-
-## エラーレスポンス形式
-
-### 通常エラー
-
-```json
-{
-  "success": false,
-  "error": {
-    "code": "ADDRESS_NOT_FOUND",
-    "message": "住所が見つかりませんでした"
-  }
-}
-```
-
-### バリデーションエラー
-
-```json
-{
-  "success": false,
-  "error": {
-    "code": "VALIDATION_ERROR",
-    "message": "入力内容に問題があります",
-    "details": [
-      { "field": "address", "message": "必須項目です" }
-    ]
-  }
-}
-```
-
-### エラーコード一覧
-
-| コード | HTTP | 意味 |
-|--------|------|------|
-| `VALIDATION_ERROR` | 400 | 入力値エラー |
-| `ADDRESS_NOT_FOUND` | 404 | 住所から座標取得失敗 |
-| `RISK_DATA_NOT_FOUND` | 404 | リスクデータなし |
-| `EXTERNAL_API_ERROR` | 502 | 外部API失敗 |
-| `DATABASE_ERROR` | 500 | DB失敗 |
-| `INTERNAL_ERROR` | 500 | その他 |
-
-## 外部API
-
-| API | 用途 | タイムアウト | リトライ |
-|-----|------|-------------|----------|
-| 国土地理院 | ジオコーディング | 5秒 | 1回 |
-| ハザードマップポータル | 災害データ | 10秒 | 1回 |
-| J-SHIS | 地震・液状化 | 5秒 | 1回 |
-
-## テスト
-
-### テスト方針
-
-- AAAパターン（Arrange-Act-Assert）
-- モックはインターフェースで実装
-- テストファイルは同じフォルダに配置
-
-```go
-func TestRiskUseCase_GetRisk(t *testing.T) {
-    // Arrange
-    mockRepo := &MockRiskRepository{}
-    usecase := NewRiskUseCase(mockRepo)
-
-    // Act
-    result, err := usecase.GetRisk(ctx, "東京都渋谷区")
-
-    // Assert
-    assert.NoError(t, err)
-    assert.Equal(t, "medium", result.OverallRisk)
-}
-```
-
-### テスト実行
-
-```bash
-go test ./...
-go test -cover ./...
-go test -v ./...
-```
-
-## 開発コマンド
-
-```bash
-# ローカル実行
-go run cmd/api/main.go
-
-# DB起動
-docker-compose up -d
-
-# Lint
-golangci-lint run
-
-# ビルド（Lambda用）
-GOOS=linux GOARCH=amd64 go build -o bootstrap cmd/api/main.go
-
-# 災害データのインポート
-go run scripts/import-disasters/main.go
-
-# シード実行（災害データをDBに投入）
-make seed-disasters
-```
-
-## 災害履歴データ
-
-### データソース
-- 内閣府・気象庁の公開データ（CSV/Excel）
-
-### 取得・登録フロー
-1. CSVダウンロード（内閣府・気象庁サイトから）
-2. データ加工（`scripts/import-disasters/`）
-3. DBに保存（シードスクリプト）
-
-### 対象期間
-- 過去50年（1975年〜現在）
-
-詳細は [README.md](./README.md) を参照
-
-## リスクデータ
-
-### 対象リスク
-| リスク種別 | データソース | 判定基準 |
-|-----------|-------------|----------|
-| 地震 (earthquake) | J-SHIS | 30年確率 > 26%: high, > 6%: medium |
-| 液状化 (liquefaction) | J-SHIS | PL値 > 15: high, > 5: medium |
-| 洪水 (flood) | ハザードマップポータル | 浸水深 > 3m: high, > 0.5m: medium |
-| 土砂災害 (landslide) | ハザードマップポータル | 特別警戒区域: high, 警戒区域: medium |
-| 津波 (tsunami) | ハザードマップポータル | 浸水深 > 2m: high, > 0.3m: medium |
-
-### データフロー
-1. 外部APIからリスクデータを取得（バッチ処理）
-2. `convert_risk_data` ツールでJSON形式に変換
-3. S3（本番）/ data/フォルダ（ローカル）に保存
-4. Lambda起動時にメモリにロード（キャッシュ）
-5. 緯度経度 → メッシュコード変換 → リスクデータ検索
-
-### データ変換コマンド
-```bash
-# サンプルデータ生成
-go run cmd/tools/convert_risk_data/main.go sample --output=data/risk_data.json
-
-# J-SHISデータ変換
-go run cmd/tools/convert_risk_data/main.go jshis --input=jshis.csv --output=data/earthquake.json --type=earthquake
-
-# 複数ファイルをマージ
-go run cmd/tools/convert_risk_data/main.go merge --earthquake=data/earthquake.json --output=data/risk_data.json
-```
-
-## DB接続
-
-- グローバル変数でコネクション再利用
-- Lambda同時実行数: 10〜20に制限
-- タイムアウト: 接続5秒、クエリ10秒
-
-## 環境変数
-
-| 変数名 | 説明 | デフォルト |
-|--------|------|-----------|
-| `ENV` | 環境 (local/dev/prod) | - |
-| `DB_HOST` | DBホスト | - |
-| `DB_PORT` | DBポート | - |
-| `DB_NAME` | DB名 | - |
-| `DB_USER` | DBユーザー | - |
-| `DB_PASSWORD` | DBパスワード | - |
-| `GEOCODING_API_URL` | 国土地理院API URL | - |
-| `RISK_DATA_SOURCE` | リスクデータソース (local/s3) | `local` |
-| `RISK_DATA_LOCAL_PATH` | ローカルファイルパス | `data/risk_data.json` |
-| `RISK_DATA_S3_BUCKET` | S3バケット名 | - |
-| `RISK_DATA_S3_KEY` | S3オブジェクトキー | `risk_data.json` |
-
-## 参考ドキュメント
-
-- [ARCHITECTURE.md](./ARCHITECTURE.md) - アーキテクチャ詳細
-- [README.md](./README.md) - セットアップ手順
+- Controller → UseCase → Repository/Provider
+- 上位レイヤーは下位レイヤーのインターフェースに依存
+- 実装はDIコンテナ（services.go）で注入
